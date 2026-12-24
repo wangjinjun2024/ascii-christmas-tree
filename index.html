@@ -225,8 +225,6 @@
     <div id="hud-time"><span class="dot" id="hud-dot"></span>t <span id="hud-t">00.0</span>s</div>
     <div id="hud-stats">
       <div class="title">ASCII Christmas Tree</div>
-      <div>rotation <span id="hud-rot">000.00</span>°&nbsp;&nbsp;&nbsp;lights <span id="hud-lights">0</span></div>
-      <div>letters <span id="hud-letters">0</span></div>
     </div>
     <div id="controls">
       <div id="scrubber-wrap" title="拖动跳转时间轴">
@@ -973,9 +971,6 @@
 
   const hudTimeEl = document.getElementById('hud-t');
   const hudDotEl = document.getElementById('hud-dot');
-  const hudRotEl = document.getElementById('hud-rot');
-  const hudLightsEl = document.getElementById('hud-lights');
-  const hudLettersEl = document.getElementById('hud-letters');
   const btnReplay = document.getElementById('btn-replay');
   const btnPause = document.getElementById('btn-pause');
   const scrubber = document.getElementById('scrubber');
@@ -1418,7 +1413,6 @@
     sharpCtx.textAlign = 'center';
     sharpCtx.textBaseline = 'middle';
 
-    let letters = 0;
     const halfCW = cellW >> 1;
     const halfCH = cellH >> 1;
     for (let r = 0; r < rows; r++) {
@@ -1428,7 +1422,6 @@
         const idx = base + c;
         const code = charBuf[idx];
         if (code === 0) continue;
-        letters++;
         const rv = (colR[idx] * 255) | 0;
         const gv = (colG[idx] * 255) | 0;
         const bv = (colB[idx] * 255) | 0;
@@ -1457,15 +1450,7 @@
     ctx.globalAlpha = 1.0;
 
     // Update HUD
-    let lightsOn = 0;
-    for (let i = 0; i < lightT0.length; i++) {
-      if (t >= lightT0[i]) lightsOn++;
-    }
-    const deg = (((rot * 180) / Math.PI) % 360 + 360) % 360;
     hudTimeEl.textContent = t.toFixed(1).padStart(4, '0');
-    hudRotEl.textContent = deg.toFixed(2).padStart(6, '0');
-    hudLightsEl.textContent = String(lightsOn);
-    hudLettersEl.textContent = letters.toLocaleString('en-US');
 
     if (!scrubbing) {
       const clampedT = Math.min(20, t);
