@@ -10,8 +10,6 @@
 <style>
   :root {
     --bg: #070a10;
-    --panel-bg: #0a0e16;
-    --border: rgba(148, 163, 184, 0.16);
     --text: #cbd5e1;
     --green: #22c55e;
   }
@@ -158,77 +156,28 @@
     color: #fde047;
   }
 
-  #code-panel {
-    display: none;
-    flex-direction: column;
-    flex: 0 0 36%;
-    min-height: 170px;
-    max-height: 44%;
-    background: var(--panel-bg);
-    border-top: 1px solid var(--border);
-    overflow: hidden;
-  }
-  #app.split #code-panel {
-    display: flex;
-  }
-
-  #code-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 7px 14px;
-    border-bottom: 1px solid var(--border);
-    font-size: 11.5px;
-    color: rgba(226, 232, 240, 0.85);
-    background: rgba(15, 23, 42, 0.55);
-    flex-shrink: 0;
-  }
-  #code-header .status {
-    color: rgba(250, 204, 21, 0.9);
-    font-variant-numeric: tabular-nums;
-  }
-  #code-header .status .led {
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #fbbf24;
-    margin-right: 5px;
-    vertical-align: middle;
-  }
-
-  #code-scroll {
-    position: relative;
-    flex: 1 1 auto;
-    overflow: hidden;
-    padding: 10px 16px;
+  /* Subtle autoplay unlock hint */
+  #music-hint {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5px 12px;
     font-size: 11px;
-    line-height: 1.52;
+    letter-spacing: 0.03em;
+    color: rgba(254, 240, 138, 0.92);
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(250, 204, 21, 0.34);
+    border-radius: 999px;
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+    transition: opacity 0.45s ease, transform 0.45s ease;
+    z-index: 6;
+    white-space: nowrap;
   }
-  #code-inner {
-    will-change: transform;
-    white-space: pre;
-    color: #cbd5e1;
-  }
-  .c-kw  { color: #c084fc; }
-  .c-fn  { color: #60a5fa; }
-  .c-str { color: #86efac; }
-  .c-num { color: #fca5a5; }
-  .c-com { color: #64748b; font-style: italic; }
-  .c-con { color: #fde047; }
-  .c-hl  {
-    display: block;
-    background: rgba(250, 204, 21, 0.08);
-    margin: 0 -16px;
-    padding: 0 16px;
-    border-left: 2px solid rgba(250, 204, 21, 0.65);
-  }
-  .c-ln {
-    display: inline-block;
-    width: 30px;
-    color: rgba(100, 116, 139, 0.55);
-    text-align: right;
-    margin-right: 12px;
+  #music-hint.hidden {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px);
   }
 
   @media (max-width: 640px) {
@@ -250,7 +199,7 @@
       bottom: auto;
       flex-wrap: wrap;
       gap: 5px;
-      opacity: 0.72;
+      opacity: 0.76;
       max-width: calc(100% - 96px);
     }
     #controls button {
@@ -260,6 +209,11 @@
     #scrubber-wrap {
       display: none;
     }
+    #music-hint {
+      top: 44px;
+      font-size: 10.5px;
+      padding: 4px 10px;
+    }
   }
 </style>
 </head>
@@ -267,6 +221,7 @@
 <div id="app">
   <div id="stage-wrap">
     <canvas id="tree-canvas"></canvas>
+    <div id="music-hint">点击屏幕开启圣诞音乐 🎵</div>
     <div id="hud-time"><span class="dot" id="hud-dot"></span>t <span id="hud-t">00.0</span>s</div>
     <div id="hud-stats">
       <div class="title">ASCII Christmas Tree</div>
@@ -278,20 +233,9 @@
         <input id="scrubber" type="range" min="0" max="20" step="0.1" value="0" />
         <span id="scrubber-label">0.0s</span>
       </div>
-      <button id="btn-glow" title="切换微辉光 (G)">辉光: 开</button>
+      <button id="btn-music" title="音乐开关 (M)">🔇 音乐: 关</button>
       <button id="btn-replay" title="重播 (R)">重播 (R)</button>
       <button id="btn-pause" title="暂停/继续 (Space)">暂停 (Space)</button>
-      <button id="btn-split" title="视频分屏代码 (C)">视频分屏代码 (C)</button>
-    </div>
-  </div>
-
-  <div id="code-panel">
-    <div id="code-header">
-      <span>christmas_tree.py</span>
-      <span class="status"><span class="led"></span><span id="code-status-txt">running • 30 fps</span></span>
-    </div>
-    <div id="code-scroll">
-      <div id="code-inner"></div>
     </div>
   </div>
 </div>
@@ -728,140 +672,291 @@
     };
   }
 
-  // ---- Split-screen source preview (synced to t) ----
-  const CODE_LINES = [
-    [1,  'def grow_time(y):', 'fn'],
-    [2,  '    return T_GROW[0] + (T_GROW[1] - T_GROW[0]) * np.clip((y - GROUND) / (Y1 - GROUND), 0, 1)', ''],
-    [3,  '', ''],
-    [4,  'def build():', 'fn'],
-    [5,  '    rng = np.random.default_rng(7)', ''],
-    [6,  '    q = Parts()', ''],
-    [7,  '    tips = []', ''],
-    [8,  '', ''],
-    [9,  '    # needles: whorls of drooping branches, denser and longer at the bottom', 'com'],
-    [10, '    for i, y in enumerate(np.linspace(Y0 + 0.02, Y1 - 0.06, 24)):', ''],
-    [11, '        u = (y - Y0) / (Y1 - Y0)', ''],
-    [12, '        R = envelope(y) + 0.02', ''],
-    [13, '        nb = int(6 + 12 * (1 - u))', ''],
-    [14, '        for b in range(nb):', ''],
-    [15, '            a = TAU * (b + 0.5 * rng.random()) / nb + i * 0.77', ''],
-    [16, '            L = R * rng.uniform(0.84, 1.04)', ''],
-    [17, '            n = int(38 + 340 * L)', ''],
-    [18, '            s = rng.random(n) ** 0.62', ''],
-    [19, '            d = np.array([np.cos(a), 0, np.sin(a)])', ''],
-    [20, '', ''],
-    [21, '    # spiral garland', 'com'],
-    [22, '    for _ in range(4):', ''],
-    [23, '        nrm = np.stack([np.cos(ag), np.full_like(u, 0.3), np.sin(ag)], 1) + 0.6 * rng.normal(0, 0.22, line.shape)', ''],
-    [24, '        q.add(line + jitter, nrm, GOLD, TINSEL, T_GARLAND[0] + u * (T_GARLAND[1] - T_GARLAND[0]), phase=rng.random(n))', ''],
-    [25, '', ''],
-    [26, '    # baubles: mostly red and gold', 'com'],
-    [27, '    sphere = fib_sphere(200)', ''],
-    [28, '    for k in range(34):', ''],
-    [29, '        u = (k + rng.random()) / 34', ''],
-    [30, '        y = Y0 + 0.08 + u * (Y1 - Y0 - 0.38)', ''],
-    [31, '        a = k * 2.39996 + rng.random() * 0.4', ''],
-    [32, '        c = np.array([np.cos(a), 0, np.sin(a)]) * (envelope(y) + 0.085) + [0, y - 0.03, 0]', ''],
-    [33, '        rad = 0.072 + 0.038 * (1 - u)', ''],
-    [34, '        col = RED if k % 2 == 0 else BAUBLE_GOLD', ''],
-    [35, '        q.add(c + sphere * rad, sphere, col, BALL, T_BALLS[0] + rng.random() * (T_BALLS[1] - T_BALLS[0]), centre=c, pop=True)', ''],
-    [36, '', ''],
-    [37, '    # fairy lights on the branch tips', 'com'],
-    [38, '    tips = np.array(tips)', ''],
-    [39, '    pick = rng.choice(len(tips), min(170, len(tips)), replace=False)', ''],
-    [40, '    bulb = fib_sphere(24)', ''],
-    [41, '    light_t0 = T_LIGHTS[0] + rng.random(len(pick)) * (T_LIGHTS[1] - T_LIGHTS[0])', ''],
-    [42, '    for c, t0 in zip(tips[pick], light_t0):', ''],
-    [43, '        col = WARM if rng.random() < 0.8 else (1.0, 0.96, 0.86)', ''],
-    [44, '        q.add(c + bulb * 0.036, bulb, col, LIGHT, t0, centre=c, phase=rng.random() * TAU)', ''],
-    [45, '', ''],
-    [46, '    # presents: boxes with offset crossed ribbon and a bow', 'com'],
-    [47, '    gifts = [(0.3, 1.18, 0.345, 0.276, 0.322, 0.4, RED, GOLD), (1.5, 1.24, 0.299, 0.345, 0.299, 0.2, BLUE, SILVER),', ''],
-    [48, '             (2.6, 1.16, 0.391, 0.207, 0.299, 1.0, GOLD, RED), (3.7, 1.24, 0.276, 0.368, 0.276, 0.5, RED, SILVER),', ''],
-    [49, '             (4.7, 1.18, 0.345, 0.253, 0.345, 0.1, GREEN_BOX, RED), (5.6, 1.28, 0.299, 0.276, 0.299, 0.7, RED, GOLD)]', ''],
-    [50, '    loop = fib_sphere(90)', ''],
-    [51, '    for g, (a, dist, w, h, d, rot, body, rib) in enumerate(gifts):', ''],
-    [52, '        areas = np.array([w * d, h * d, h * d, h * w, h * w])', ''],
-    [53, '        m = int(6800 * areas.sum())', ''],
-    [54, '        face = rng.choice(5, m, p=areas / areas.sum())', ''],
-    [55, '        local_pts += np.where(is_rib[:, None], local_nrm * 0.008, 0.0)', ''],
-    [56, '', ''],
-    [57, 'def star(char, col, cx, cy, size, t, power, cell, flash=0.0):', 'fn'],
-    [58, '    tint = np.array(GOLD) + (1 - np.array(GOLD)) * flash', ''],
-    [59, '    power = power * (1 + 1.45 * flash)', ''],
-    [60, '    ray_glyphs = ("-", "\\\\", "|", "/")', ''],
-    [61, '    for k in range(8):', ''],
-    [62, '        ang = k * TAU / 8 + 0.08 * np.sin(t * 0.7)', ''],
-    [63, '        reach = size * (2.8 + 0.7 * np.sin(t * 3 + k * 1.3)) * (1.0 if k % 2 == 0 else 0.58) * (1 + 0.85 * flash)', ''],
-    [64, '        ch = ray_glyphs[int(round((np.degrees(ang) % 180) / 45)) % 4]', ''],
-    [65, '        put(char, col, int(round(cy + np.sin(ang) * s)), int(round(cx + np.cos(ang) * s * cell)), ch, tint, fade)', ''],
-    [66, '', ''],
-    [67, 'if t >= T_STAR:', ''],
-    [68, '    flash = float(np.clip(1 - (t - T_STAR) / 1.0, 0, 1) ** 2)', ''],
-    [69, '    tx, ty, _ = project(np.array([0, Y1 + 0.09, 0]), cols, rows, aspect)', ''],
-    [70, '    star(char, col, int(tx), int(ty), (1.6 + 1.8 * on) * (1 + 0.05 * np.sin(t * 3)), t, on, cell, flash=flash)', ''],
-    [71, '', ''],
-    [72, 'if t > T_MSG:', ''],
-    [73, '    row, x0 = rows - 7, (cols - len(MESSAGE)) // 2', ''],
-    [74, '    shown = min(len(MESSAGE), int((t - T_MSG) * 10))', ''],
-    [75, '    char[row - 1:row + 2, max(x0 - 3, 0):x0 + shown + 3] = 0', ''],
-    [76, '    for i, ch in enumerate(MESSAGE[:shown]):', ''],
-    [77, '        if ch != " ":', ''],
-    [78, '            tint = (RED, GOLD, GREEN_BOX)[(i // 2 + int(t * 1.5)) % 3]', ''],
-    [79, '            put(char, col, row, x0 + i, ch, tint, 0.88 + 0.25 * np.sin(t * 5 + i * 0.5))', ''],
-    [80, 'return char, col, info', ''],
-  ];
+  // ---- Background Music Player (./bgm.mp3 or warm built-in Christmas music box) ----
+  const btnMusic = document.getElementById('btn-music');
+  const musicHint = document.getElementById('music-hint');
 
-  function escHtml(str) {
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
-  function highlightLine(raw, kind) {
-    if (kind === 'com') return `<span class="c-com">${escHtml(raw)}</span>`;
-    let s = escHtml(raw);
-    s = s.replace(/(&quot;.*?&quot;|".*?")/g, '<span class="c-str">$1</span>');
-    s = s.replace(/\b(def|for|in|if|else|return|and|or|range|enumerate|zip|min|int|float|True|False)\b/g, '<span class="c-kw">$1</span>');
-    s = s.replace(/\b(T_GROW|T_GARLAND|T_BALLS|T_LIGHTS|T_GIFTS|T_STAR|T_MSG|GOLD|RED|BLUE|SILVER|GREEN_BOX|WARM|BAUBLE_GOLD|GROUND|Y0|Y1|TAU|MESSAGE|TINSEL|BALL|LIGHT)\b/g, '<span class="c-con">$1</span>');
-    s = s.replace(/\b(grow_time|build|star|fib_sphere|project|envelope|put|Parts)\b/g, '<span class="c-fn">$1</span>');
-    s = s.replace(/(?<![\w])(-?\d+(?:\.\d+)?)(?![\w])/g, '<span class="c-num">$1</span>');
-    return s;
+  const NOTE_HZ = {
+    C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, Bb3: 233.08, B3: 246.94,
+    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, Bb4: 466.16, B4: 493.88,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00
+  };
+
+  // Gentle ~72 BPM public-domain arrangement: Silent Night + O Tannenbaum
+  const BEAT = 60 / 72; // 0.833s per beat
+  const SONG_EVENTS = (() => {
+    const ev = [];
+    let t = 0;
+    const mel = (n, d, v = 0.22) => { if (n) ev.push({ t, n, d: d * BEAT, v, pad: false }); t += d * BEAT; };
+    const chd = (notes, d, v = 0.045) => { notes.forEach(n => ev.push({ t, n, d: d * BEAT, v, pad: true })); };
+
+    // Part A: Silent Night (in C major, warm 3/4 feel)
+    chd(['C3','G3','E4'], 3); mel('G4', 1.5); mel('A4', 0.5); mel('G4', 1.0);
+    chd(['C3','G3','E4'], 3); mel('E4', 3.0);
+    chd(['C3','G3','E4'], 3); mel('G4', 1.5); mel('A4', 0.5); mel('G4', 1.0);
+    chd(['C3','G3','E4'], 3); mel('E4', 3.0);
+    chd(['G3','B3','D4'], 3); mel('D5', 2.0); mel('D5', 1.0);
+    chd(['G3','B3','F4'], 3); mel('B4', 3.0);
+    chd(['C3','G3','E4'], 3); mel('C5', 2.0); mel('C5', 1.0);
+    chd(['C3','E3','G3'], 3); mel('G4', 3.0);
+    chd(['F3','A3','C4'], 3); mel('A4', 2.0); mel('A4', 1.0);
+    chd(['F3','A3','C4'], 3); mel('C5', 1.5); mel('B4', 0.5); mel('A4', 1.0);
+    chd(['C3','G3','E4'], 3); mel('G4', 1.5); mel('A4', 0.5); mel('G4', 1.0);
+    chd(['C3','G3','E4'], 3); mel('E4', 3.0);
+    chd(['F3','A3','C4'], 3); mel('A4', 2.0); mel('A4', 1.0);
+    chd(['F3','A3','C4'], 3); mel('C5', 1.5); mel('B4', 0.5); mel('A4', 1.0);
+    chd(['C3','G3','E4'], 3); mel('G4', 1.5); mel('A4', 0.5); mel('G4', 1.0);
+    chd(['C3','G3','E4'], 3); mel('E4', 3.0);
+    chd(['G3','B3','D4'], 3); mel('D5', 2.0); mel('D5', 1.0);
+    chd(['G3','B3','F4'], 3); mel('F5', 1.5); mel('D5', 0.5); mel('B4', 1.0);
+    chd(['C3','G3','E4'], 3); mel('C5', 3.0);
+    chd(['C3','G3','E4'], 3); mel('E5', 3.0);
+    chd(['C3','G3','E4'], 3); mel('C5', 1.5); mel('G4', 0.5); mel('E4', 1.0);
+    chd(['G3','B3','F4'], 3); mel('G4', 1.5); mel('F4', 0.5); mel('D4', 1.0);
+    chd(['C3','E3','G3'], 4); mel('C4', 4.0);
+
+    // Part B: O Tannenbaum (in F major -> gentle modulation)
+    chd(['C3','G3','Bb3'], 1); mel('C4', 1.0, 0.20);
+    chd(['F3','A3','C4'], 3); mel('F4', 0.75); mel('F4', 0.25); mel('F4', 1.0); mel('G4', 1.0);
+    chd(['F3','A3','C4'], 3); mel('A4', 0.75); mel('A4', 0.25); mel('A4', 1.5); mel('A4', 0.5);
+    chd(['C3','G3','Bb3'], 3); mel('G4', 0.5); mel('A4', 0.5); mel('Bb4', 1.0); mel('E4', 1.0);
+    chd(['F3','A3','C4'], 3); mel('G4', 1.0); mel('F4', 1.5); mel('C4', 0.5);
+    chd(['F3','A3','C4'], 3); mel('F4', 0.75); mel('F4', 0.25); mel('F4', 1.0); mel('G4', 1.0);
+    chd(['F3','A3','C4'], 3); mel('A4', 0.75); mel('A4', 0.25); mel('A4', 1.5); mel('A4', 0.5);
+    chd(['C3','G3','Bb3'], 3); mel('G4', 0.5); mel('A4', 0.5); mel('Bb4', 1.0); mel('E4', 1.0);
+    chd(['F3','A3','C4'], 4); mel('G4', 1.0); mel('F4', 3.0);
+
+    // Gentle breath before looping
+    t += 1.5 * BEAT;
+    return { list: ev, total: t };
+  })();
+
+  const bgm = {
+    started: false,
+    probing: false,
+    mode: null, // 'mp3' | 'box'
+    enabled: false,
+    audioEl: null,
+    fadeTimer: null,
+    ctx: null,
+    master: null,
+    delay: null,
+    schedTimer: null,
+    nextLoopStart: 0,
+    nextIdx: 0
+  };
+
+  function updateMusicUI() {
+    if (bgm.enabled) {
+      btnMusic.textContent = '🎵 音乐: 开';
+      btnMusic.classList.add('active');
+    } else {
+      btnMusic.textContent = '🔇 音乐: 关';
+      btnMusic.classList.remove('active');
+    }
+    if (bgm.started || bgm.enabled) {
+      musicHint.classList.add('hidden');
+    }
   }
 
-  const codeInner = document.getElementById('code-inner');
-  const codeLineEls = CODE_LINES.map(([ln, txt, kd]) => {
-    const span = document.createElement('span');
-    span.dataset.ln = ln;
-    span.innerHTML = `<span class="c-ln">${ln}</span>${highlightLine(txt, kd)}\n`;
-    codeInner.appendChild(span);
-    return span;
-  });
-
-  function updateCodeScroll(t) {
-    let targetLine = 1;
-    if (t < 1.0) targetLine = 2;
-    else if (t < 5.5) targetLine = 10 + Math.floor(((t - 1.0) / 4.5) * 9);
-    else if (t < 7.2) targetLine = 23;
-    else if (t < 8.5) targetLine = 32;
-    else if (t < 9.8) targetLine = 41;
-    else if (t < 11.4) targetLine = 50;
-    else if (t < 13.0) targetLine = 68;
-    else targetLine = 75;
-
-    const activeIdx = Math.max(0, targetLine - 1);
-    codeLineEls.forEach((el, idx) => {
-      if (idx === activeIdx) el.classList.add('c-hl');
-      else el.classList.remove('c-hl');
-    });
-    const lineH = 16.72;
-    const scrollBox = document.getElementById('code-scroll');
-    const viewH = scrollBox.clientHeight || 220;
-    const maxOffset = Math.max(0, codeLineEls.length * lineH - viewH + 20);
-    const offset = clip(activeIdx * lineH - viewH * 0.42, 0, maxOffset);
-    codeInner.style.transform = `translateY(${-offset.toFixed(1)}px)`;
+  function fadeAudioEl(targetVol, ms = 250) {
+    const el = bgm.audioEl;
+    if (!el) return;
+    if (bgm.fadeTimer) clearInterval(bgm.fadeTimer);
+    const startVol = el.volume;
+    const steps = Math.max(1, Math.round(ms / 25));
+    let k = 0;
+    bgm.fadeTimer = setInterval(() => {
+      k++;
+      const p = k / steps;
+      el.volume = clip(startVol + (targetVol - startVol) * p, 0, 1);
+      if (k >= steps) {
+        clearInterval(bgm.fadeTimer);
+        bgm.fadeTimer = null;
+        if (targetVol === 0) el.pause();
+      }
+    }, 25);
   }
 
-  // ---- Build scene (bold sharp offscreen canvas + 1/4-res additive bloom) ----
+  function playMusicBoxNote(noteName, startTime, dur, peak, isPad) {
+    const ctxA = bgm.ctx;
+    const freq = NOTE_HZ[noteName];
+    if (!freq || !ctxA) return;
+    if (isPad) {
+      const osc = ctxA.createOscillator();
+      const g = ctxA.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, startTime);
+      g.gain.setValueAtTime(0.0001, startTime);
+      g.gain.linearRampToValueAtTime(peak, startTime + Math.min(0.45, dur * 0.35));
+      g.gain.exponentialRampToValueAtTime(0.0001, startTime + dur + 0.35);
+      osc.connect(g);
+      g.connect(bgm.master);
+      osc.start(startTime);
+      osc.stop(startTime + dur + 0.45);
+    } else {
+      // Warm music-box bell: sine fundamental + gentle 2nd harmonic
+      const osc1 = ctxA.createOscillator();
+      const osc2 = ctxA.createOscillator();
+      const g1 = ctxA.createGain();
+      const g2 = ctxA.createGain();
+      osc1.type = 'sine';
+      osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, startTime);
+      osc2.frequency.setValueAtTime(freq * 2, startTime);
+
+      const rel = Math.max(0.85, Math.min(1.65, dur * 1.15));
+      g1.gain.setValueAtTime(0.0001, startTime);
+      g1.gain.linearRampToValueAtTime(peak, startTime + 0.012);
+      g1.gain.exponentialRampToValueAtTime(0.0001, startTime + rel);
+
+      g2.gain.setValueAtTime(0.0001, startTime);
+      g2.gain.linearRampToValueAtTime(peak * 0.22, startTime + 0.008);
+      g2.gain.exponentialRampToValueAtTime(0.0001, startTime + rel * 0.52);
+
+      osc1.connect(g1);
+      osc2.connect(g2);
+      g1.connect(bgm.master);
+      g2.connect(bgm.master);
+      if (bgm.delay) {
+        g1.connect(bgm.delay);
+        g2.connect(bgm.delay);
+      }
+      osc1.start(startTime);
+      osc2.start(startTime);
+      osc1.stop(startTime + rel + 0.08);
+      osc2.stop(startTime + rel * 0.55 + 0.08);
+    }
+  }
+
+  function scheduleBox() {
+    if (!bgm.ctx || !bgm.enabled) return;
+    const now = bgm.ctx.currentTime;
+    const horizon = now + 0.35;
+    while (bgm.nextLoopStart + SONG_EVENTS.list[bgm.nextIdx].t < horizon) {
+      const e = SONG_EVENTS.list[bgm.nextIdx];
+      playMusicBoxNote(e.n, bgm.nextLoopStart + e.t, e.d, e.v, e.pad);
+      bgm.nextIdx++;
+      if (bgm.nextIdx >= SONG_EVENTS.list.length) {
+        bgm.nextIdx = 0;
+        bgm.nextLoopStart += SONG_EVENTS.total;
+      }
+    }
+  }
+
+  function startMusicBox() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!bgm.ctx) {
+      bgm.ctx = new AudioCtx();
+      bgm.master = bgm.ctx.createGain();
+      bgm.master.gain.setValueAtTime(0.0001, bgm.ctx.currentTime);
+      bgm.master.connect(bgm.ctx.destination);
+
+      // Warm low-pass echo delay
+      const delay = bgm.ctx.createDelay(1.0);
+      delay.delayTime.setValueAtTime(0.32, bgm.ctx.currentTime);
+      const fb = bgm.ctx.createGain();
+      fb.gain.setValueAtTime(0.22, bgm.ctx.currentTime);
+      const lpf = bgm.ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(2400, bgm.ctx.currentTime);
+      const wet = bgm.ctx.createGain();
+      wet.gain.setValueAtTime(0.32, bgm.ctx.currentTime);
+      delay.connect(lpf);
+      lpf.connect(fb);
+      fb.connect(delay);
+      lpf.connect(wet);
+      wet.connect(bgm.master);
+      bgm.delay = delay;
+    }
+    if (bgm.ctx.state === 'suspended') bgm.ctx.resume();
+    bgm.mode = 'box';
+    bgm.enabled = true;
+    bgm.started = true;
+    bgm.nextLoopStart = bgm.ctx.currentTime + 0.06;
+    bgm.nextIdx = 0;
+    bgm.master.gain.cancelScheduledValues(bgm.ctx.currentTime);
+    bgm.master.gain.setValueAtTime(Math.max(0.0001, bgm.master.gain.value), bgm.ctx.currentTime);
+    bgm.master.gain.linearRampToValueAtTime(0.68, bgm.ctx.currentTime + 0.28);
+    if (!bgm.schedTimer) bgm.schedTimer = setInterval(scheduleBox, 90);
+    scheduleBox();
+    updateMusicUI();
+  }
+
+  async function initAndPlayMusic() {
+    if (bgm.started || bgm.probing) {
+      if (!bgm.enabled && bgm.started) setMusicEnabled(true);
+      return;
+    }
+    bgm.probing = true;
+    musicHint.classList.add('hidden');
+    let hasMp3 = false;
+    try {
+      if (location.protocol.startsWith('http')) {
+        const res = await fetch('./bgm.mp3', { method: 'HEAD', cache: 'no-store' });
+        hasMp3 = res.ok;
+      }
+    } catch (_) {
+      hasMp3 = false;
+    }
+    bgm.probing = false;
+    if (hasMp3) {
+      const el = new Audio('./bgm.mp3');
+      el.loop = true;
+      el.volume = 0;
+      bgm.audioEl = el;
+      bgm.mode = 'mp3';
+      bgm.started = true;
+      bgm.enabled = true;
+      el.play().then(() => {
+        fadeAudioEl(0.75, 400);
+      }).catch(() => {
+        startMusicBox();
+      });
+      updateMusicUI();
+    } else {
+      startMusicBox();
+    }
+  }
+
+  function setMusicEnabled(on) {
+    if (!bgm.started) {
+      if (on) initAndPlayMusic();
+      return;
+    }
+    bgm.enabled = on;
+    if (bgm.mode === 'mp3' && bgm.audioEl) {
+      if (on) {
+        bgm.audioEl.play().catch(() => {});
+        fadeAudioEl(0.75, 250);
+      } else {
+        fadeAudioEl(0, 250);
+      }
+    } else if (bgm.mode === 'box' && bgm.ctx && bgm.master) {
+      const now = bgm.ctx.currentTime;
+      bgm.master.gain.cancelScheduledValues(now);
+      bgm.master.gain.setValueAtTime(Math.max(0.0001, bgm.master.gain.value), now);
+      if (on) {
+        if (bgm.ctx.state === 'suspended') bgm.ctx.resume();
+        bgm.nextLoopStart = now + 0.06;
+        bgm.nextIdx = 0;
+        bgm.master.gain.linearRampToValueAtTime(0.68, now + 0.25);
+        scheduleBox();
+      } else {
+        bgm.master.gain.linearRampToValueAtTime(0.0001, now + 0.25);
+      }
+    }
+    updateMusicUI();
+  }
+
+  function toggleMusic() {
+    if (!bgm.started) initAndPlayMusic();
+    else setMusicEnabled(!bgm.enabled);
+  }
+
+  // ---- Build scene (bold sharp offscreen canvas + permanent 1/4-res additive bloom) ----
   const scene = buildScene();
-  const appEl = document.getElementById('app');
   const stageWrap = document.getElementById('stage-wrap');
   const canvas = document.getElementById('tree-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -876,13 +971,10 @@
   const hudRotEl = document.getElementById('hud-rot');
   const hudLightsEl = document.getElementById('hud-lights');
   const hudLettersEl = document.getElementById('hud-letters');
-  const btnGlow = document.getElementById('btn-glow');
   const btnReplay = document.getElementById('btn-replay');
   const btnPause = document.getElementById('btn-pause');
-  const btnSplit = document.getElementById('btn-split');
   const scrubber = document.getElementById('scrubber');
   const scrubberLabel = document.getElementById('scrubber-label');
-  const codeStatusTxt = document.getElementById('code-status-txt');
 
   let viewW = 960, viewH = 600, dpr = 1;
   let cols = 104, rows = 60, cellW = CW, cellH = CH, fontPx = 14, gridAspect = CELL, offsetX = 0, offsetY = 0;
@@ -940,21 +1032,15 @@
   const params = new URLSearchParams(window.location.search);
   let simTime = params.has('t') ? Math.max(0, parseFloat(params.get('t')) || 0) : 0;
   let paused = params.get('paused') === '1';
-  let splitMode = params.get('split') === '1';
-  let glowOn = params.get('glow') !== '0';
   let yawOffset = 0;
   let pitch = DEFAULT_PITCH;
 
   function syncUI() {
-    appEl.classList.toggle('split', splitMode);
-    btnSplit.classList.toggle('active', splitMode);
-    btnGlow.classList.toggle('active', glowOn);
-    btnGlow.textContent = glowOn ? '辉光: 开' : '辉光: 关';
     btnPause.textContent = paused ? '继续 (Space)' : '暂停 (Space)';
     hudDotEl.classList.toggle('paused', paused);
-    codeStatusTxt.textContent = paused ? 'paused • 30 fps' : 'running • 30 fps';
   }
   syncUI();
+  updateMusicUI();
   resize();
 
   let scrubbing = false;
@@ -966,9 +1052,9 @@
     render(simTime);
   });
 
-  btnGlow.addEventListener('click', () => {
-    glowOn = !glowOn;
-    syncUI();
+  btnMusic.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleMusic();
   });
   btnReplay.addEventListener('click', () => {
     simTime = 0;
@@ -979,11 +1065,6 @@
     paused = !paused;
     syncUI();
   });
-  btnSplit.addEventListener('click', () => {
-    splitMode = !splitMode;
-    syncUI();
-    resize();
-  });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
       e.preventDefault();
@@ -993,15 +1074,18 @@
       simTime = 0;
       paused = false;
       syncUI();
-    } else if (e.key === 'c' || e.key === 'C') {
-      splitMode = !splitMode;
-      syncUI();
-      resize();
-    } else if (e.key === 'g' || e.key === 'G') {
-      glowOn = !glowOn;
-      syncUI();
+    } else if (e.key === 'm' || e.key === 'M') {
+      toggleMusic();
     }
   });
+
+  // Auto-start music on first user gesture anywhere (respecting mobile/WeChat autoplay policies)
+  function unlockOnFirstGesture(e) {
+    if (e.target && e.target.closest && e.target.closest('#btn-music')) return;
+    if (!bgm.started) initAndPlayMusic();
+  }
+  window.addEventListener('pointerdown', unlockOnFirstGesture, { once: true, passive: true });
+  window.addEventListener('keydown', unlockOnFirstGesture, { once: true });
 
   let dragging = false, lastX = 0, lastY = 0;
   stageWrap.addEventListener('pointerdown', (e) => {
@@ -1343,26 +1427,24 @@
       }
     }
 
-    // ---- Composite sharp base 1:1 (zero resampling blur) + optional bloom ----
+    // ---- Composite sharp base 1:1 (zero resampling blur) + permanent Bloom ----
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1.0;
     ctx.drawImage(sharpCanvas, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (glowOn) {
-      const bw = bloomCanvas.width, bh = bloomCanvas.height;
-      bloomCtx.clearRect(0, 0, bw, bh);
-      bloomCtx.filter = 'blur(2.5px)';
-      bloomCtx.drawImage(sharpCanvas, 0, 0, bw, bh);
-      bloomCtx.filter = 'none';
+    const bw = bloomCanvas.width, bh = bloomCanvas.height;
+    bloomCtx.clearRect(0, 0, bw, bh);
+    bloomCtx.filter = 'blur(2.5px)';
+    bloomCtx.drawImage(sharpCanvas, 0, 0, bw, bh);
+    bloomCtx.filter = 'none';
 
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.38;
-      ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1.0;
-    }
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.38;
+    ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1.0;
 
     // Update HUD
     let lightsOn = 0;
@@ -1380,7 +1462,6 @@
       scrubber.value = clampedT.toFixed(1);
       scrubberLabel.textContent = t.toFixed(1) + 's';
     }
-    if (splitMode) updateCodeScroll(t);
   }
 
   let lastTs = performance.now();
