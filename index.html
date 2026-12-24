@@ -221,7 +221,7 @@
 <div id="app">
   <div id="stage-wrap">
     <canvas id="tree-canvas"></canvas>
-    <div id="music-hint">点击屏幕开启圣诞音乐 🎵</div>
+    <div id="music-hint">点击屏幕开启《圣诞结》🎵</div>
     <div id="hud-time"><span class="dot" id="hud-dot"></span>t <span id="hud-t">00.0</span>s</div>
     <div id="hud-stats">
       <div class="title">ASCII Christmas Tree</div>
@@ -759,21 +759,25 @@
     }
   }
 
-  function fadeAudioEl(targetVol, ms = 250) {
-    const el = bgm.audioEl;
-    if (!el) return;
+  // Pre-instantiate ./bgm.mp3 synchronously so iOS Safari / WeChat keep gesture activation
+  const bgmAudio = new Audio('./bgm.mp3');
+  bgmAudio.loop = true;
+  bgmAudio.preload = 'auto';
+  bgmAudio.volume = 0.85;
+
+  function fadeAudioEl(targetVol, ms = 350, startVol = null) {
     if (bgm.fadeTimer) clearInterval(bgm.fadeTimer);
-    const startVol = el.volume;
+    const fromVol = startVol === null ? bgmAudio.volume : startVol;
+    try { bgmAudio.volume = fromVol; } catch (_) {}
     const steps = Math.max(1, Math.round(ms / 25));
     let k = 0;
     bgm.fadeTimer = setInterval(() => {
       k++;
       const p = k / steps;
-      el.volume = clip(startVol + (targetVol - startVol) * p, 0, 1);
+      try { bgmAudio.volume = clip(fromVol + (targetVol - fromVol) * p, 0, 1); } catch (_) {}
       if (k >= steps) {
         clearInterval(bgm.fadeTimer);
         bgm.fadeTimer = null;
-        if (targetVol === 0) el.pause();
       }
     }, 25);
   }
@@ -884,54 +888,55 @@
     updateMusicUI();
   }
 
-  async function initAndPlayMusic() {
-    if (bgm.started || bgm.probing) {
-      if (!bgm.enabled && bgm.started) setMusicEnabled(true);
+  function initAndPlayMusic(fromAutoAttempt = false) {
+    if (bgm.started) {
+      if (!bgm.enabled && !fromAutoAttempt) setMusicEnabled(true);
       return;
     }
-    bgm.probing = true;
-    musicHint.classList.add('hidden');
-    let hasMp3 = false;
-    try {
-      if (location.protocol.startsWith('http')) {
-        const res = await fetch('./bgm.mp3', { method: 'HEAD', cache: 'no-store' });
-        hasMp3 = res.ok;
-      }
-    } catch (_) {
-      hasMp3 = false;
-    }
-    bgm.probing = false;
-    if (hasMp3) {
-      const el = new Audio('./bgm.mp3');
-      el.loop = true;
-      el.volume = 0;
-      bgm.audioEl = el;
-      bgm.mode = 'mp3';
-      bgm.started = true;
-      bgm.enabled = true;
-      el.play().then(() => {
-        fadeAudioEl(0.75, 400);
-      }).catch(() => {
-        startMusicBox();
-      });
-      updateMusicUI();
-    } else {
+    if (bgm.mode === 'box') {
       startMusicBox();
+      return;
+    }
+    bgm.audioEl = bgmAudio;
+    // Call .play() synchronously inside user gesture (no async fetch before play!)
+    try { bgmAudio.volume = 0.15; } catch (_) {}
+    const p = bgmAudio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        bgm.mode = 'mp3';
+        bgm.started = true;
+        bgm.enabled = true;
+        fadeAudioEl(0.85, 350, 0.15);
+        updateMusicUI();
+      }).catch((err) => {
+        const name = err && err.name;
+        if (name === 'NotAllowedError') {
+          // Autoplay blocked — keep hint visible until real user gesture
+          return;
+        }
+        // Real load/decode error — fall back to built-in music box
+        if (!fromAutoAttempt) startMusicBox();
+      });
     }
   }
 
   function setMusicEnabled(on) {
     if (!bgm.started) {
-      if (on) initAndPlayMusic();
+      if (on) initAndPlayMusic(false);
       return;
     }
     bgm.enabled = on;
-    if (bgm.mode === 'mp3' && bgm.audioEl) {
+    if (bgm.mode === 'mp3') {
+      if (bgm.fadeTimer) {
+        clearInterval(bgm.fadeTimer);
+        bgm.fadeTimer = null;
+      }
       if (on) {
-        bgm.audioEl.play().catch(() => {});
-        fadeAudioEl(0.75, 250);
+        try { bgmAudio.volume = 0.85; } catch (_) {}
+        bgmAudio.play().catch(() => {});
       } else {
-        fadeAudioEl(0, 250);
+        // Immediately pause so mute works reliably on iOS Safari (read-only volume)
+        bgmAudio.pause();
       }
     } else if (bgm.mode === 'box' && bgm.ctx && bgm.master) {
       const now = bgm.ctx.currentTime;
@@ -1079,10 +1084,15 @@
     }
   });
 
-  // Auto-start music on first user gesture anywhere (respecting mobile/WeChat autoplay policies)
+  // Try direct autoplay on load, plus WeChat bridge & first-gesture unlock
+  initAndPlayMusic(true);
+  document.addEventListener('WeixinJSBridgeReady', () => {
+    if (!bgm.started) initAndPlayMusic(true);
+  }, false);
+
   function unlockOnFirstGesture(e) {
     if (e.target && e.target.closest && e.target.closest('#btn-music')) return;
-    if (!bgm.started) initAndPlayMusic();
+    if (!bgm.started) initAndPlayMusic(false);
   }
   window.addEventListener('pointerdown', unlockOnFirstGesture, { once: true, passive: true });
   window.addEventListener('keydown', unlockOnFirstGesture, { once: true });
