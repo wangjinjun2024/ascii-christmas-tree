@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#070a10" />
+<meta property="og:title" content="ASCII Christmas Tree 🎄" />
+<meta property="og:description" content="3D 字符圣诞树动画 — 支持单指旋转视角、辉光开关与时间轴预览" />
+<title>ASCII Christmas Tree</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --panel-bg: #0a0e16;
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #cbd5e1;
+    --green: #22c55e;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', 'Fira Code', monospace;
+    overflow: hidden;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+  }
+
+  #stage-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    background: var(--bg);
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+  }
+  #stage-wrap:active { cursor: grabbing; }
+
+  canvas#tree-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #hud-time {
+    position: absolute;
+    top: 12px;
+    right: 16px;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    color: rgba(203, 213, 225, 0.84);
+    pointer-events: none;
+    text-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
+    font-variant-numeric: tabular-nums;
+  }
+  #hud-time .dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    margin-right: 6px;
+    vertical-align: middle;
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.8);
+  }
+  #hud-time .dot.paused {
+    background: #f59e0b;
+    box-shadow: 0 0 6px rgba(245, 158, 11, 0.8);
+  }
+
+  #hud-stats {
+    position: absolute;
+    left: 16px;
+    bottom: 14px;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: rgba(196, 210, 232, 0.80);
+    pointer-events: none;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.92);
+    font-variant-numeric: tabular-nums;
+  }
+  #hud-stats .title {
+    color: rgba(235, 240, 248, 0.92);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  #controls {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    opacity: 0.36;
+    transition: opacity 0.25s ease;
+    z-index: 5;
+  }
+  #stage-wrap:hover #controls,
+  #controls:focus-within {
+    opacity: 0.97;
+  }
+  #scrubber-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 5px;
+    padding: 4px 8px;
+    backdrop-filter: blur(6px);
+  }
+  #scrubber {
+    width: 110px;
+    accent-color: #facc15;
+    cursor: pointer;
+    height: 4px;
+  }
+  #scrubber-label {
+    font-size: 10.5px;
+    color: #e2e8f0;
+    min-width: 34px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  #controls button {
+    appearance: none;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 5px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  #controls button:hover {
+    background: rgba(30, 41, 59, 0.92);
+    border-color: rgba(250, 204, 21, 0.65);
+    color: #fef08a;
+  }
+  #controls button.active {
+    background: rgba(250, 204, 21, 0.16);
+    border-color: rgba(250, 204, 21, 0.72);
+    color: #fde047;
+  }
+
+  #code-panel {
+    display: none;
+    flex-direction: column;
+    flex: 0 0 36%;
+    min-height: 170px;
+    max-height: 44%;
+    background: var(--panel-bg);
+    border-top: 1px solid var(--border);
+    overflow: hidden;
+  }
+  #app.split #code-panel {
+    display: flex;
+  }
+
+  #code-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+    color: rgba(226, 232, 240, 0.85);
+    background: rgba(15, 23, 42, 0.55);
+    flex-shrink: 0;
+  }
+  #code-header .status {
+    color: rgba(250, 204, 21, 0.9);
+    font-variant-numeric: tabular-nums;
+  }
+  #code-header .status .led {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #fbbf24;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+
+  #code-scroll {
+    position: relative;
+    flex: 1 1 auto;
+    overflow: hidden;
+    padding: 10px 16px;
+    font-size: 11px;
+    line-height: 1.52;
+  }
+  #code-inner {
+    will-change: transform;
+    white-space: pre;
+    color: #cbd5e1;
+  }
+  .c-kw  { color: #c084fc; }
+  .c-fn  { color: #60a5fa; }
+  .c-str { color: #86efac; }
+  .c-num { color: #fca5a5; }
+  .c-com { color: #64748b; font-style: italic; }
+  .c-con { color: #fde047; }
+  .c-hl  {
+    display: block;
+    background: rgba(250, 204, 21, 0.08);
+    margin: 0 -16px;
+    padding: 0 16px;
+    border-left: 2px solid rgba(250, 204, 21, 0.65);
+  }
+  .c-ln {
+    display: inline-block;
+    width: 30px;
+    color: rgba(100, 116, 139, 0.55);
+    text-align: right;
+    margin-right: 12px;
+  }
+
+  @media (max-width: 640px) {
+    #hud-time {
+      top: 10px;
+      right: 12px;
+      font-size: 11px;
+    }
+    #hud-stats {
+      left: 12px;
+      bottom: 10px;
+      font-size: 10.5px;
+      line-height: 1.45;
+    }
+    #controls {
+      top: 10px;
+      left: 10px;
+      right: auto;
+      bottom: auto;
+      flex-wrap: wrap;
+      gap: 5px;
+      opacity: 0.72;
+      max-width: calc(100% - 96px);
+    }
+    #controls button {
+      font-size: 10px;
+      padding: 4px 7px;
+    }
+    #scrubber-wrap {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage-wrap">
+    <canvas id="tree-canvas"></canvas>
+    <div id="hud-time"><span class="dot" id="hud-dot"></span>t <span id="hud-t">00.0</span>s</div>
+    <div id="hud-stats">
+      <div class="title">ASCII Christmas Tree</div>
+      <div>rotation <span id="hud-rot">000.00</span>°&nbsp;&nbsp;&nbsp;lights <span id="hud-lights">0</span></div>
+      <div>letters <span id="hud-letters">0</span></div>
+    </div>
+    <div id="controls">
+      <div id="scrubber-wrap" title="拖动跳转时间轴">
+        <input id="scrubber" type="range" min="0" max="20" step="0.1" value="0" />
+        <span id="scrubber-label">0.0s</span>
+      </div>
+      <button id="btn-glow" title="切换微辉光 (G)">辉光: 开</button>
+      <button id="btn-replay" title="重播 (R)">重播 (R)</button>
+      <button id="btn-pause" title="暂停/继续 (Space)">暂停 (Space)</button>
+      <button id="btn-split" title="视频分屏代码 (C)">视频分屏代码 (C)</button>
+    </div>
+  </div>
+
+  <div id="code-panel">
+    <div id="code-header">
+      <span>christmas_tree.py</span>
+      <span class="status"><span class="led"></span><span id="code-status-txt">running • 30 fps</span></span>
+    </div>
+    <div id="code-scroll">
+      <div id="code-inner"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---- Constants matching christmas_tree.py ----
+  const CW = 9, CH = 14, FONT_PX = 15;
+  const CELL = CH / CW;
+  const TAU = Math.PI * 2;
+
+  const GROUND = -1.35;
+  const Y0 = -1.05;
+  const Y1 = 1.50;
+
+  const T_GROW    = [1.0, 5.8];
+  const T_GARLAND = [5.5, 7.6];
+  const T_BALLS   = [7.2, 8.8];
+  const T_LIGHTS  = [8.5, 10.2];
+  const T_GIFTS   = [9.8, 11.4];
+  const T_STAR    = 11.5;
+  const T_MSG     = 13.0;
+
+  const CAM_Z = 4.30;
+  const CAM_Y = -0.02;
+  const DEFAULT_PITCH = 0.16;
+  const FOV_SCALE = 0.92;
+  const CY_FRAC = 0.43;
+
+  const TRUNK_DARK   = [0.42, 0.23, 0.11];
+  const TRUNK_LIGHT  = [0.62, 0.35, 0.17];
+  const NEEDLE_DARK  = [0.10, 0.48, 0.17];
+  const NEEDLE_LIGHT = [0.24, 0.86, 0.30];
+  const GOLD         = [1.00, 0.86, 0.24];
+  const BAUBLE_GOLD  = [1.00, 0.80, 0.18];
+  const RED          = [1.00, 0.14, 0.16];
+  const BLUE         = [0.18, 0.44, 1.00];
+  const SILVER       = [0.94, 0.97, 1.00];
+  const GREEN_BOX    = [0.14, 0.84, 0.32];
+  const WARM         = [1.00, 0.84, 0.32];
+  const WHITE_WARM   = [1.00, 0.96, 0.86];
+  const SNOW_COL     = [0.78, 0.86, 0.98];
+  const GROUND_COL   = [0.44, 0.54, 0.70];
+
+  const TRUNK = 0, NEEDLE = 1, TINSEL = 2, BALL = 3, LIGHT = 4, GIFT = 5;
+
+  // Rich varied ASCII luminance ramp for 3D tree geometry
+  const TREE_RAMP = ':-~=+*oxvV%0O&WXN#@';
+  const TREE_RAMP_LEN = TREE_RAMP.length;
+  const MESSAGE = 'M E R R Y   C H R I S T M A S';
+
+  // Dual directional lights (key + subtle front-right fill for crisp 3D depth)
+  const rawL = [0.42, 0.68, -0.60];
+  const lLen = Math.hypot(rawL[0], rawL[1], rawL[2]);
+  const LDIR = [rawL[0] / lLen, rawL[1] / lLen, rawL[2] / lLen];
+
+  const rawF = [-0.45, 0.20, -0.87];
+  const fLen = Math.hypot(rawF[0], rawF[1], rawF[2]);
+  const FDIR = [rawF[0] / fLen, rawF[1] / fLen, rawF[2] / fLen];
+
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    let spare = null;
+    function random() {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    function uniform(lo, hi) {
+      return lo + (hi - lo) * random();
+    }
+    function normal(mean = 0, std = 1) {
+      if (spare !== null) {
+        const v = spare;
+        spare = null;
+        return mean + std * v;
+      }
+      let u = 0, v = 0;
+      while (u === 0) u = random();
+      while (v === 0) v = random();
+      const mag = Math.sqrt(-2.0 * Math.log(u));
+      spare = mag * Math.sin(TAU * v);
+      return mean + std * mag * Math.cos(TAU * v);
+    }
+    function choiceWithoutReplacement(total, k) {
+      const arr = new Int32Array(total);
+      for (let i = 0; i < total; i++) arr[i] = i;
+      for (let i = 0; i < k; i++) {
+        const j = i + Math.floor(random() * (total - i));
+        const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+      }
+      return arr.subarray(0, k);
+    }
+    return { random, uniform, normal, choiceWithoutReplacement };
+  }
+
+  const clip = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
+  const envelope = (y) => {
+    const u = clip((y - Y0) / (Y1 - Y0), 0, 1);
+    return 1.22 * Math.pow(1 - u, 0.88) + 0.03 * (1 - u);
+  };
+  const growTime = (y) => T_GROW[0] + (T_GROW[1] - T_GROW[0]) * clip((y - GROUND) / (Y1 - GROUND), 0, 1);
+
+  function fibSphere(n) {
+    const out = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const z = 1.0 - 2.0 * (i + 0.5) / n;
+      const r = Math.sqrt(Math.max(0, 1.0 - z * z));
+      const phi = i * 2.399963229728653;
+      out[i * 3]     = r * Math.cos(phi);
+      out[i * 3 + 1] = z;
+      out[i * 3 + 2] = r * Math.sin(phi);
+    }
+    return out;
+  }
+
+  function buildScene() {
+    const rng = makeRng(7);
+    const pts = [];
+    const nrm = [];
+    const col = [];
+    const kind = [];
+    const t0 = [];
+    const phase = [];
+    const cen = [];
+    const pop = [];
+    const tips = [];
+
+    function pushPoint(x, y, z, nx, ny, nz, r, g, b, kd, time0, ph, cx, cy, cz, isPop) {
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      pts.push(x, y, z);
+      nrm.push(nx / nl, ny / nl, nz / nl);
+      col.push(r, g, b);
+      kind.push(kd);
+      t0.push(time0);
+      phase.push(ph);
+      cen.push(cx, cy, cz);
+      pop.push(isPop ? 1 : 0);
+    }
+
+    // 1. Trunk
+    const nTrunk = 1400;
+    for (let i = 0; i < nTrunk; i++) {
+      const y = rng.uniform(GROUND, Y0 + 0.45);
+      const tu = (y - GROUND) / (Y0 + 0.45 - GROUND);
+      const tr = 0.145 * (1 - tu) + 0.068 * tu;
+      const a = rng.uniform(0, TAU);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const sh = rng.random();
+      const x = tr * ca, z = tr * sa;
+      pushPoint(
+        x, y, z, ca, 0, sa,
+        TRUNK_DARK[0] * (1 - sh) + TRUNK_LIGHT[0] * sh,
+        TRUNK_DARK[1] * (1 - sh) + TRUNK_LIGHT[1] * sh,
+        TRUNK_DARK[2] * (1 - sh) + TRUNK_LIGHT[2] * sh,
+        TRUNK, growTime(y), 0, x, y, z, false
+      );
+    }
+
+    // 2. Needles: 24 dense whorls of drooping spruce branches with upward tip curl
+    const nWhorls = 24;
+    for (let i = 0; i < nWhorls; i++) {
+      const y = (Y0 + 0.02) + ((Y1 - 0.06) - (Y0 + 0.02)) * (i / (nWhorls - 1));
+      const u = (y - Y0) / (Y1 - Y0);
+      const R = envelope(y) + 0.02;
+      const nb = Math.floor(6 + 12 * (1 - u));
+      for (let b = 0; b < nb; b++) {
+        const a = TAU * (b + 0.5 * rng.random()) / nb + i * 0.77;
+        const L = R * rng.uniform(0.84, 1.04);
+        const n = Math.floor(38 + 340 * L);
+        const dx = Math.cos(a), dz = Math.sin(a);
+        const px = -dz, pz = dx;
+        for (let j = 0; j < n; j++) {
+          const s = Math.pow(rng.random(), 0.62);
+          const droop = -0.18 * L * Math.pow(s, 1.6) + 0.06 * L * Math.pow(s, 3.0);
+          const spread = 0.058 * (1 - 0.42 * s) + 0.016 * (1 - u);
+          const ox = rng.normal(0, spread);
+          const oy = rng.normal(0, spread * 0.72);
+          const oz = rng.normal(0, 0.02);
+          const rad = L * s + oz;
+          const x = rad * dx + ox * px;
+          const py = y + droop + oy;
+          const z = rad * dz + ox * pz;
+          const np = rng.normal(0, 0.25);
+          const mix = clip(s * 0.85 + rng.uniform(-0.08, 0.24), 0, 1);
+          const bright = 0.82 + 0.30 * u;
+          const r = clip((NEEDLE_DARK[0] * (1 - mix) + NEEDLE_LIGHT[0] * mix) * bright, 0, 1);
+          const g = clip((NEEDLE_DARK[1] * (1 - mix) + NEEDLE_LIGHT[1] * mix) * bright, 0, 1);
+          const bl = clip((NEEDLE_DARK[2] * (1 - mix) + NEEDLE_LIGHT[2] * mix) * bright, 0, 1);
+          pushPoint(
+            x, py, z,
+            dx * 0.68 + px * np, 0.56 + 0.16 * s, dz * 0.68 + pz * np,
+            r, g, bl, NEEDLE, growTime(py), rng.random() * TAU, x, py, z, false
+          );
+        }
+        // outer branch tip pushed outward (+0.04) so bulbs sit cleanly outside needles
+        tips.push([dx * (L + 0.04), y - 0.18 * L + 0.06 * L, dz * (L + 0.04)]);
+      }
+    }
+
+    // 3. Spiral golden garland (proud of foliage at envelope + 0.11)
+    const nGar = 1100;
+    for (let i = 0; i < nGar; i++) {
+      const u = i / (nGar - 1);
+      const gy = Y0 + 0.08 + u * (Y1 - Y0 - 0.24);
+      const ag = u * 5.2 * TAU;
+      const gr = envelope(gy) + 0.11 + 0.015 * Math.sin(u * 26 * TAU);
+      const sag = -0.022 * Math.abs(Math.sin(u * 13 * TAU));
+      const bx = gr * Math.cos(ag);
+      const by = gy + sag;
+      const bz = gr * Math.sin(ag);
+      const tg = T_GARLAND[0] + u * (T_GARLAND[1] - T_GARLAND[0]);
+      for (let p = 0; p < 4; p++) {
+        pushPoint(
+          bx + rng.normal(0, 0.015), by + rng.normal(0, 0.015), bz + rng.normal(0, 0.015),
+          Math.cos(ag) + 0.6 * rng.normal(0, 0.22),
+          0.3 + 0.6 * rng.normal(0, 0.22),
+          Math.sin(ag) + 0.6 * rng.normal(0, 0.22),
+          GOLD[0], GOLD[1], GOLD[2],
+          TINSEL, tg, rng.random() * TAU, bx, by, bz, false
+        );
+      }
+    }
+
+    // 4. Baubles: 34 glossy red & gold spheres proud of foliage
+    const sphere = fibSphere(200);
+    for (let k = 0; k < 34; k++) {
+      const uu = (k + rng.random()) / 34;
+      const by = Y0 + 0.08 + uu * (Y1 - Y0 - 0.38);
+      const ba = k * 2.39996 + rng.random() * 0.4;
+      const cr = envelope(by) + 0.085;
+      const cx = Math.cos(ba) * cr;
+      const cy = by - 0.03;
+      const cz = Math.sin(ba) * cr;
+      const rad = 0.072 + 0.038 * (1 - uu);
+      const c = k % 2 === 0 ? RED : BAUBLE_GOLD;
+      const bt0 = T_BALLS[0] + rng.random() * (T_BALLS[1] - T_BALLS[0]);
+      const ph = rng.random() * TAU;
+      for (let s = 0; s < 200; s++) {
+        const sx = sphere[s * 3], sy = sphere[s * 3 + 1], sz = sphere[s * 3 + 2];
+        pushPoint(
+          cx + sx * rad, cy + sy * rad, cz + sz * rad,
+          sx, sy, sz, c[0], c[1], c[2],
+          BALL, bt0, ph, cx, cy, cz, true
+        );
+      }
+    }
+
+    // 5. Fairy lights on branch tips (170 bulbs)
+    const nLights = Math.min(170, tips.length);
+    const pick = rng.choiceWithoutReplacement(tips.length, nLights);
+    const bulb = fibSphere(24);
+    const lightPos = new Float32Array(nLights * 3);
+    const lightT0 = new Float32Array(nLights);
+    const lightPhase = new Float32Array(nLights);
+    for (let i = 0; i < nLights; i++) {
+      const tip = tips[pick[i]];
+      lightPos[i * 3] = tip[0];
+      lightPos[i * 3 + 1] = tip[1];
+      lightPos[i * 3 + 2] = tip[2];
+      const lt0 = T_LIGHTS[0] + rng.random() * (T_LIGHTS[1] - T_LIGHTS[0]);
+      lightT0[i] = lt0;
+      const c = rng.random() < 0.8 ? WARM : WHITE_WARM;
+      const ph = rng.random() * TAU;
+      lightPhase[i] = ph;
+      for (let s = 0; s < 24; s++) {
+        const sx = bulb[s * 3], sy = bulb[s * 3 + 1], sz = bulb[s * 3 + 2];
+        pushPoint(
+          tip[0] + sx * 0.036, tip[1] + sy * 0.036, tip[2] + sz * 0.036,
+          sx, sy, sz, c[0], c[1], c[2],
+          LIGHT, lt0, ph, tip[0], tip[1], tip[2], false
+        );
+      }
+    }
+
+    // 6. Presents: 6 compact 3D boxes with offset crossed ribbon (zero z-fighting) and bow
+    const gifts = [
+      [0.3, 1.12, 0.29, 0.23, 0.27, 0.4, RED,       GOLD],
+      [1.5, 1.18, 0.25, 0.29, 0.25, 0.2, BLUE,      SILVER],
+      [2.6, 1.10, 0.33, 0.18, 0.25, 1.0, GOLD,      RED],
+      [3.7, 1.18, 0.23, 0.31, 0.23, 0.5, RED,       SILVER],
+      [4.7, 1.12, 0.29, 0.21, 0.29, 0.1, GREEN_BOX, RED],
+      [5.6, 1.22, 0.25, 0.23, 0.25, 0.7, RED,       GOLD],
+    ];
+    const loop = fibSphere(90);
+    const faceNrm = [[0,1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
+    for (let g = 0; g < gifts.length; g++) {
+      const [a, dist, w, h, d, rot, body, rib] = gifts[g];
+      const areas = [w * d, h * d, h * d, h * w, h * w];
+      const totalArea = areas[0] + areas[1] + areas[2] + areas[3] + areas[4];
+      const m = Math.floor(6800 * totalArea);
+      const cdf = [
+        areas[0] / totalArea,
+        (areas[0] + areas[1]) / totalArea,
+        (areas[0] + areas[1] + areas[2]) / totalArea,
+        (areas[0] + areas[1] + areas[2] + areas[3]) / totalArea,
+        1.0
+      ];
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const ox = Math.cos(a) * dist, oy = GROUND, oz = Math.sin(a) * dist;
+      const gt0 = T_GIFTS[0] + (g / (gifts.length - 1)) * (T_GIFTS[1] - T_GIFTS[0]);
+
+      for (let i = 0; i < m; i++) {
+        const rv = rng.random();
+        let f = 4;
+        if (rv < cdf[0]) f = 0;
+        else if (rv < cdf[1]) f = 1;
+        else if (rv < cdf[2]) f = 2;
+        else if (rv < cdf[3]) f = 3;
+
+        const fa = rng.random() - 0.5;
+        const fb = rng.random() - 0.5;
+        let lx, ly, lz;
+        if (f === 0)      { lx = fa * w; ly = h; lz = fb * d; }
+        else if (f === 1) { lx = 0.5 * w; ly = (fb + 0.5) * h; lz = fa * d; }
+        else if (f === 2) { lx = -0.5 * w; ly = (fb + 0.5) * h; lz = fa * d; }
+        else if (f === 3) { lx = fa * w; ly = (fb + 0.5) * h; lz = 0.5 * d; }
+        else              { lx = fa * w; ly = (fb + 0.5) * h; lz = -0.5 * d; }
+
+        const isRib = (Math.abs(lx) < 0.028 || Math.abs(lz) < 0.028);
+        const fn = faceNrm[f];
+        if (isRib) {
+          lx += fn[0] * 0.008;
+          ly += fn[1] * 0.008;
+          lz += fn[2] * 0.008;
+        }
+        const c = isRib ? rib : body;
+
+        const wx = lx * cr - lz * sr + ox;
+        const wy = ly + oy;
+        const wz = lx * sr + lz * cr + oz;
+        const wnx = fn[0] * cr - fn[2] * sr;
+        const wny = fn[1];
+        const wnz = fn[0] * sr + fn[2] * cr;
+
+        pushPoint(wx, wy, wz, wnx, wny, wnz, c[0], c[1], c[2], GIFT, gt0, 0, ox, oy + h * 0.5, oz, true);
+      }
+
+      for (const sgn of [-1, 1]) {
+        for (let s = 0; s < 90; s++) {
+          const sx = loop[s * 3], sy = loop[s * 3 + 1], sz = loop[s * 3 + 2];
+          const lx1 = sx * 0.056 + sgn * 0.048, ly1 = sy * 0.026 + h + 0.026, lz1 = sz * 0.023;
+          pushPoint(
+            lx1 * cr - lz1 * sr + ox, ly1 + oy, lx1 * sr + lz1 * cr + oz,
+            sx * cr - sz * sr, sy, sx * sr + sz * cr,
+            rib[0], rib[1], rib[2], GIFT, gt0, 0, ox, oy + h * 0.5, oz, true
+          );
+          const lx2 = sx * 0.023, ly2 = sy * 0.026 + h + 0.026, lz2 = sz * 0.056 + sgn * 0.048;
+          pushPoint(
+            lx2 * cr - lz2 * sr + ox, ly2 + oy, lx2 * sr + lz2 * cr + oz,
+            sx * cr - sz * sr, sy, sx * sr + sz * cr,
+            rib[0], rib[1], rib[2], GIFT, gt0, 0, ox, oy + h * 0.5, oz, true
+          );
+        }
+      }
+    }
+
+    const totalCount = kind.length;
+    const ptsArr = new Float32Array(pts);
+    const kindArr = new Uint8Array(kind);
+
+    // Precompute nearest fairy light radiance for each needle point (warm interior glow!)
+    const nearLightIdx = new Int16Array(totalCount);
+    nearLightIdx.fill(-1);
+    const nearLightW = new Float32Array(totalCount);
+    const maxD2 = 0.42 * 0.42;
+    for (let i = 0; i < totalCount; i++) {
+      if (kindArr[i] !== NEEDLE) continue;
+      const px = ptsArr[i * 3], py = ptsArr[i * 3 + 1], pz = ptsArr[i * 3 + 2];
+      let bestD2 = maxD2;
+      let bestIdx = -1;
+      for (let j = 0; j < nLights; j++) {
+        const dx = px - lightPos[j * 3];
+        const dy = py - lightPos[j * 3 + 1];
+        const dz = pz - lightPos[j * 3 + 2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx >= 0) {
+        nearLightIdx[i] = bestIdx;
+        nearLightW[i] = Math.pow(1.0 - Math.sqrt(bestD2) / 0.42, 1.45);
+      }
+    }
+
+    // Richer sky stars (320) & falling snow (140)
+    const skyRng = makeRng(42);
+    const nStars = 320;
+    const bgStars = new Array(nStars);
+    for (let i = 0; i < nStars; i++) {
+      const rv = skyRng.random();
+      bgStars[i] = {
+        u: skyRng.random(),
+        v: skyRng.random() * 0.72,
+        phase: skyRng.random() * TAU,
+        kind: rv < 0.42 ? 0 : rv < 0.78 ? 1 : 2
+      };
+    }
+
+    const nSnow = 140;
+    const snow = new Array(nSnow);
+    for (let i = 0; i < nSnow; i++) {
+      snow[i] = {
+        u: skyRng.random(),
+        v: skyRng.random(),
+        speed: skyRng.uniform(0.032, 0.090),
+        sway: skyRng.uniform(0.008, 0.025),
+        phase: skyRng.random() * TAU,
+        big: skyRng.random() < 0.30
+      };
+    }
+
+    return {
+      count: totalCount,
+      pts: ptsArr,
+      nrm: new Float32Array(nrm),
+      col: new Float32Array(col),
+      kind: kindArr,
+      t0: new Float32Array(t0),
+      phase: new Float32Array(phase),
+      cen: new Float32Array(cen),
+      pop: new Uint8Array(pop),
+      nearLightIdx,
+      nearLightW,
+      lightT0,
+      lightPhase,
+      bgStars,
+      snow
+    };
+  }
+
+  // ---- Split-screen source preview (synced to t) ----
+  const CODE_LINES = [
+    [1,  'def grow_time(y):', 'fn'],
+    [2,  '    return T_GROW[0] + (T_GROW[1] - T_GROW[0]) * np.clip((y - GROUND) / (Y1 - GROUND), 0, 1)', ''],
+    [3,  '', ''],
+    [4,  'def build():', 'fn'],
+    [5,  '    rng = np.random.default_rng(7)', ''],
+    [6,  '    q = Parts()', ''],
+    [7,  '    tips = []', ''],
+    [8,  '', ''],
+    [9,  '    # needles: whorls of drooping branches, denser and longer at the bottom', 'com'],
+    [10, '    for i, y in enumerate(np.linspace(Y0 + 0.02, Y1 - 0.06, 24)):', ''],
+    [11, '        u = (y - Y0) / (Y1 - Y0)', ''],
+    [12, '        R = envelope(y) + 0.02', ''],
+    [13, '        nb = int(6 + 12 * (1 - u))', ''],
+    [14, '        for b in range(nb):', ''],
+    [15, '            a = TAU * (b + 0.5 * rng.random()) / nb + i * 0.77', ''],
+    [16, '            L = R * rng.uniform(0.84, 1.04)', ''],
+    [17, '            n = int(38 + 340 * L)', ''],
+    [18, '            s = rng.random(n) ** 0.62', ''],
+    [19, '            d = np.array([np.cos(a), 0, np.sin(a)])', ''],
+    [20, '', ''],
+    [21, '    # spiral garland', 'com'],
+    [22, '    for _ in range(4):', ''],
+    [23, '        nrm = np.stack([np.cos(ag), np.full_like(u, 0.3), np.sin(ag)], 1) + 0.6 * rng.normal(0, 0.22, line.shape)', ''],
+    [24, '        q.add(line + jitter, nrm, GOLD, TINSEL, T_GARLAND[0] + u * (T_GARLAND[1] - T_GARLAND[0]), phase=rng.random(n))', ''],
+    [25, '', ''],
+    [26, '    # baubles: mostly red and gold', 'com'],
+    [27, '    sphere = fib_sphere(200)', ''],
+    [28, '    for k in range(34):', ''],
+    [29, '        u = (k + rng.random()) / 34', ''],
+    [30, '        y = Y0 + 0.08 + u * (Y1 - Y0 - 0.38)', ''],
+    [31, '        a = k * 2.39996 + rng.random() * 0.4', ''],
+    [32, '        c = np.array([np.cos(a), 0, np.sin(a)]) * (envelope(y) + 0.085) + [0, y - 0.03, 0]', ''],
+    [33, '        rad = 0.072 + 0.038 * (1 - u)', ''],
+    [34, '        col = RED if k % 2 == 0 else BAUBLE_GOLD', ''],
+    [35, '        q.add(c + sphere * rad, sphere, col, BALL, T_BALLS[0] + rng.random() * (T_BALLS[1] - T_BALLS[0]), centre=c, pop=True)', ''],
+    [36, '', ''],
+    [37, '    # fairy lights on the branch tips', 'com'],
+    [38, '    tips = np.array(tips)', ''],
+    [39, '    pick = rng.choice(len(tips), min(170, len(tips)), replace=False)', ''],
+    [40, '    bulb = fib_sphere(24)', ''],
+    [41, '    light_t0 = T_LIGHTS[0] + rng.random(len(pick)) * (T_LIGHTS[1] - T_LIGHTS[0])', ''],
+    [42, '    for c, t0 in zip(tips[pick], light_t0):', ''],
+    [43, '        col = WARM if rng.random() < 0.8 else (1.0, 0.96, 0.86)', ''],
+    [44, '        q.add(c + bulb * 0.036, bulb, col, LIGHT, t0, centre=c, phase=rng.random() * TAU)', ''],
+    [45, '', ''],
+    [46, '    # presents: boxes with offset crossed ribbon and a bow', 'com'],
+    [47, '    gifts = [(0.3, 1.18, 0.345, 0.276, 0.322, 0.4, RED, GOLD), (1.5, 1.24, 0.299, 0.345, 0.299, 0.2, BLUE, SILVER),', ''],
+    [48, '             (2.6, 1.16, 0.391, 0.207, 0.299, 1.0, GOLD, RED), (3.7, 1.24, 0.276, 0.368, 0.276, 0.5, RED, SILVER),', ''],
+    [49, '             (4.7, 1.18, 0.345, 0.253, 0.345, 0.1, GREEN_BOX, RED), (5.6, 1.28, 0.299, 0.276, 0.299, 0.7, RED, GOLD)]', ''],
+    [50, '    loop = fib_sphere(90)', ''],
+    [51, '    for g, (a, dist, w, h, d, rot, body, rib) in enumerate(gifts):', ''],
+    [52, '        areas = np.array([w * d, h * d, h * d, h * w, h * w])', ''],
+    [53, '        m = int(6800 * areas.sum())', ''],
+    [54, '        face = rng.choice(5, m, p=areas / areas.sum())', ''],
+    [55, '        local_pts += np.where(is_rib[:, None], local_nrm * 0.008, 0.0)', ''],
+    [56, '', ''],
+    [57, 'def star(char, col, cx, cy, size, t, power, cell, flash=0.0):', 'fn'],
+    [58, '    tint = np.array(GOLD) + (1 - np.array(GOLD)) * flash', ''],
+    [59, '    power = power * (1 + 1.45 * flash)', ''],
+    [60, '    ray_glyphs = ("-", "\\\\", "|", "/")', ''],
+    [61, '    for k in range(8):', ''],
+    [62, '        ang = k * TAU / 8 + 0.08 * np.sin(t * 0.7)', ''],
+    [63, '        reach = size * (2.8 + 0.7 * np.sin(t * 3 + k * 1.3)) * (1.0 if k % 2 == 0 else 0.58) * (1 + 0.85 * flash)', ''],
+    [64, '        ch = ray_glyphs[int(round((np.degrees(ang) % 180) / 45)) % 4]', ''],
+    [65, '        put(char, col, int(round(cy + np.sin(ang) * s)), int(round(cx + np.cos(ang) * s * cell)), ch, tint, fade)', ''],
+    [66, '', ''],
+    [67, 'if t >= T_STAR:', ''],
+    [68, '    flash = float(np.clip(1 - (t - T_STAR) / 1.0, 0, 1) ** 2)', ''],
+    [69, '    tx, ty, _ = project(np.array([0, Y1 + 0.09, 0]), cols, rows, aspect)', ''],
+    [70, '    star(char, col, int(tx), int(ty), (1.6 + 1.8 * on) * (1 + 0.05 * np.sin(t * 3)), t, on, cell, flash=flash)', ''],
+    [71, '', ''],
+    [72, 'if t > T_MSG:', ''],
+    [73, '    row, x0 = rows - 7, (cols - len(MESSAGE)) // 2', ''],
+    [74, '    shown = min(len(MESSAGE), int((t - T_MSG) * 10))', ''],
+    [75, '    char[row - 1:row + 2, max(x0 - 3, 0):x0 + shown + 3] = 0', ''],
+    [76, '    for i, ch in enumerate(MESSAGE[:shown]):', ''],
+    [77, '        if ch != " ":', ''],
+    [78, '            tint = (RED, GOLD, GREEN_BOX)[(i // 2 + int(t * 1.5)) % 3]', ''],
+    [79, '            put(char, col, row, x0 + i, ch, tint, 0.88 + 0.25 * np.sin(t * 5 + i * 0.5))', ''],
+    [80, 'return char, col, info', ''],
+  ];
+
+  function escHtml(str) {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function highlightLine(raw, kind) {
+    if (kind === 'com') return `<span class="c-com">${escHtml(raw)}</span>`;
+    let s = escHtml(raw);
+    s = s.replace(/(&quot;.*?&quot;|".*?")/g, '<span class="c-str">$1</span>');
+    s = s.replace(/\b(def|for|in|if|else|return|and|or|range|enumerate|zip|min|int|float|True|False)\b/g, '<span class="c-kw">$1</span>');
+    s = s.replace(/\b(T_GROW|T_GARLAND|T_BALLS|T_LIGHTS|T_GIFTS|T_STAR|T_MSG|GOLD|RED|BLUE|SILVER|GREEN_BOX|WARM|BAUBLE_GOLD|GROUND|Y0|Y1|TAU|MESSAGE|TINSEL|BALL|LIGHT)\b/g, '<span class="c-con">$1</span>');
+    s = s.replace(/\b(grow_time|build|star|fib_sphere|project|envelope|put|Parts)\b/g, '<span class="c-fn">$1</span>');
+    s = s.replace(/(?<![\w])(-?\d+(?:\.\d+)?)(?![\w])/g, '<span class="c-num">$1</span>');
+    return s;
+  }
+
+  const codeInner = document.getElementById('code-inner');
+  const codeLineEls = CODE_LINES.map(([ln, txt, kd]) => {
+    const span = document.createElement('span');
+    span.dataset.ln = ln;
+    span.innerHTML = `<span class="c-ln">${ln}</span>${highlightLine(txt, kd)}\n`;
+    codeInner.appendChild(span);
+    return span;
+  });
+
+  function updateCodeScroll(t) {
+    let targetLine = 1;
+    if (t < 1.0) targetLine = 2;
+    else if (t < 5.5) targetLine = 10 + Math.floor(((t - 1.0) / 4.5) * 9);
+    else if (t < 7.2) targetLine = 23;
+    else if (t < 8.5) targetLine = 32;
+    else if (t < 9.8) targetLine = 41;
+    else if (t < 11.4) targetLine = 50;
+    else if (t < 13.0) targetLine = 68;
+    else targetLine = 75;
+
+    const activeIdx = Math.max(0, targetLine - 1);
+    codeLineEls.forEach((el, idx) => {
+      if (idx === activeIdx) el.classList.add('c-hl');
+      else el.classList.remove('c-hl');
+    });
+    const lineH = 16.72;
+    const scrollBox = document.getElementById('code-scroll');
+    const viewH = scrollBox.clientHeight || 220;
+    const maxOffset = Math.max(0, codeLineEls.length * lineH - viewH + 20);
+    const offset = clip(activeIdx * lineH - viewH * 0.42, 0, maxOffset);
+    codeInner.style.transform = `translateY(${-offset.toFixed(1)}px)`;
+  }
+
+  // ---- Build scene (bold sharp offscreen canvas + 1/4-res additive bloom) ----
+  const scene = buildScene();
+  const appEl = document.getElementById('app');
+  const stageWrap = document.getElementById('stage-wrap');
+  const canvas = document.getElementById('tree-canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  const sharpCanvas = document.createElement('canvas');
+  const sharpCtx = sharpCanvas.getContext('2d', { alpha: false });
+  const bloomCanvas = document.createElement('canvas');
+  const bloomCtx = bloomCanvas.getContext('2d');
+
+  const hudTimeEl = document.getElementById('hud-t');
+  const hudDotEl = document.getElementById('hud-dot');
+  const hudRotEl = document.getElementById('hud-rot');
+  const hudLightsEl = document.getElementById('hud-lights');
+  const hudLettersEl = document.getElementById('hud-letters');
+  const btnGlow = document.getElementById('btn-glow');
+  const btnReplay = document.getElementById('btn-replay');
+  const btnPause = document.getElementById('btn-pause');
+  const btnSplit = document.getElementById('btn-split');
+  const scrubber = document.getElementById('scrubber');
+  const scrubberLabel = document.getElementById('scrubber-label');
+  const codeStatusTxt = document.getElementById('code-status-txt');
+
+  let viewW = 960, viewH = 600, dpr = 1;
+  let cols = 104, rows = 60, cellW = CW, cellH = CH, fontPx = 14, gridAspect = CELL, offsetX = 0, offsetY = 0;
+  let charBuf = new Uint8Array(cols * rows);
+  let colR = new Float32Array(cols * rows);
+  let colG = new Float32Array(cols * rows);
+  let colB = new Float32Array(cols * rows);
+  let zBuf = new Float32Array(cols * rows);
+  let glowBuf = new Uint8Array(cols * rows);
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    viewW = Math.max(320, stageWrap.clientWidth);
+    viewH = Math.max(240, stageWrap.clientHeight);
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+
+    sharpCanvas.width = canvas.width;
+    sharpCanvas.height = canvas.height;
+    sharpCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sharpCtx.imageSmoothingEnabled = false;
+
+    bloomCanvas.width = Math.max(64, Math.floor(viewW / 4));
+    bloomCanvas.height = Math.max(64, Math.floor(viewH / 4));
+
+    // Exact integer cell metrics so every glyph snaps crisply to pixel grid
+    cellH = Math.max(12, Math.floor(viewH / 60));
+    cellW = Math.max(8, Math.round(cellH / CELL));
+    cols = Math.max(56, Math.floor(viewW / cellW));
+    rows = Math.max(40, Math.floor(viewH / cellH));
+    // Clamp if narrow portrait viewport would be too few columns
+    if (cols < 72) {
+      cellW = Math.max(6, Math.floor(viewW / 72));
+      cellH = Math.max(10, Math.round(cellW * CELL));
+      cols = Math.max(56, Math.floor(viewW / cellW));
+      rows = Math.max(40, Math.floor(viewH / cellH));
+    }
+    gridAspect = cellH / cellW;
+    fontPx = cellH;
+    offsetX = Math.floor((viewW - cols * cellW) * 0.5);
+    offsetY = Math.floor((viewH - rows * cellH) * 0.5);
+
+    const total = cols * rows;
+    charBuf = new Uint8Array(total);
+    colR = new Float32Array(total);
+    colG = new Float32Array(total);
+    colB = new Float32Array(total);
+    zBuf = new Float32Array(total);
+    glowBuf = new Uint8Array(total);
+  }
+  window.addEventListener('resize', resize);
+
+  const params = new URLSearchParams(window.location.search);
+  let simTime = params.has('t') ? Math.max(0, parseFloat(params.get('t')) || 0) : 0;
+  let paused = params.get('paused') === '1';
+  let splitMode = params.get('split') === '1';
+  let glowOn = params.get('glow') !== '0';
+  let yawOffset = 0;
+  let pitch = DEFAULT_PITCH;
+
+  function syncUI() {
+    appEl.classList.toggle('split', splitMode);
+    btnSplit.classList.toggle('active', splitMode);
+    btnGlow.classList.toggle('active', glowOn);
+    btnGlow.textContent = glowOn ? '辉光: 开' : '辉光: 关';
+    btnPause.textContent = paused ? '继续 (Space)' : '暂停 (Space)';
+    hudDotEl.classList.toggle('paused', paused);
+    codeStatusTxt.textContent = paused ? 'paused • 30 fps' : 'running • 30 fps';
+  }
+  syncUI();
+  resize();
+
+  let scrubbing = false;
+  scrubber.addEventListener('pointerdown', () => { scrubbing = true; });
+  scrubber.addEventListener('pointerup', () => { scrubbing = false; });
+  scrubber.addEventListener('input', () => {
+    simTime = parseFloat(scrubber.value) || 0;
+    scrubberLabel.textContent = simTime.toFixed(1) + 's';
+    render(simTime);
+  });
+
+  btnGlow.addEventListener('click', () => {
+    glowOn = !glowOn;
+    syncUI();
+  });
+  btnReplay.addEventListener('click', () => {
+    simTime = 0;
+    paused = false;
+    syncUI();
+  });
+  btnPause.addEventListener('click', () => {
+    paused = !paused;
+    syncUI();
+  });
+  btnSplit.addEventListener('click', () => {
+    splitMode = !splitMode;
+    syncUI();
+    resize();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      paused = !paused;
+      syncUI();
+    } else if (e.key === 'r' || e.key === 'R') {
+      simTime = 0;
+      paused = false;
+      syncUI();
+    } else if (e.key === 'c' || e.key === 'C') {
+      splitMode = !splitMode;
+      syncUI();
+      resize();
+    } else if (e.key === 'g' || e.key === 'G') {
+      glowOn = !glowOn;
+      syncUI();
+    }
+  });
+
+  let dragging = false, lastX = 0, lastY = 0;
+  stageWrap.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#controls')) return;
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    stageWrap.setPointerCapture(e.pointerId);
+  });
+  stageWrap.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    yawOffset -= dx * 0.008;
+    pitch = clip(pitch + dy * 0.005, -0.20, 0.55);
+  });
+  stageWrap.addEventListener('pointerup', () => { dragging = false; });
+  stageWrap.addEventListener('dblclick', () => {
+    yawOffset = 0;
+    pitch = DEFAULT_PITCH;
+  });
+
+  function putCell(r, c, code, tr, tg, tb, power, glow) {
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+    const idx = r * cols + c;
+    charBuf[idx] = code;
+    colR[idx] = clip(tr * power, 0, 1);
+    colG[idx] = clip(tg * power, 0, 1);
+    colB[idx] = clip(tb * power, 0, 1);
+    glowBuf[idx] = glow ? 1 : 0;
+  }
+
+  function inPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      const intersect = ((yi > py) !== (yj > py)) &&
+        (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-12) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function drawStar(cx, cy, size, t, power, flash) {
+    const tr = GOLD[0] + (1 - GOLD[0]) * flash;
+    const tg = GOLD[1] + (1 - GOLD[1]) * flash;
+    const tb = GOLD[2] + (1 - GOLD[2]) * flash;
+    const pw = power * (1 + 1.45 * flash);
+    // Screen coordinates (y down): 0°='-', 45°='\', 90°='|', 135°='/'
+    const rayGlyphs = [45, 92, 124, 47];
+
+    for (let k = 0; k < 8; k++) {
+      const ang = k * TAU / 8 + 0.08 * Math.sin(t * 0.7);
+      let reach = size * (2.1 + 0.45 * Math.sin(t * 3 + k * 1.3)) * (k % 2 === 0 ? 1.0 : 0.58) * (1 + 0.70 * flash);
+      if (Math.sin(ang) > 0.25) reach *= 0.42;
+      const deg = ((ang * 180 / Math.PI) % 180 + 180) % 180;
+      const ch = rayGlyphs[Math.round(deg / 45) % 4];
+      for (let s = size * 1.05; s <= reach; s += 0.5) {
+        const fade = Math.max(0.28, 1.0 - (s - size * 1.05) / Math.max(0.1, reach));
+        const x = Math.round(cx + Math.cos(ang) * s * gridAspect);
+        const y = Math.round(cy + Math.sin(ang) * s);
+        putCell(y, x, ch, tr, tg, tb, pw * (0.48 + 0.52 * fade), true);
+      }
+    }
+
+    const poly = [];
+    for (let i = 0; i < 10; i++) {
+      const rr = size * (i % 2 === 0 ? 1.08 : 0.45);
+      const a = -Math.PI / 2 + i * TAU / 10 + 0.04 * Math.sin(t * 0.7);
+      poly.push([cx + Math.cos(a) * rr * gridAspect, cy + Math.sin(a) * rr]);
+    }
+    let minX = cols, maxX = -1, minY = rows, maxY = -1;
+    for (const [px, py] of poly) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    }
+    const x0 = Math.max(0, Math.floor(minX));
+    const x1 = Math.min(cols - 1, Math.ceil(maxX));
+    const y0 = Math.max(0, Math.floor(minY));
+    const y1 = Math.min(rows - 1, Math.ceil(maxY));
+
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (inPoly(x, y, poly)) {
+          const dist = Math.hypot((x - cx) / gridAspect, y - cy) / Math.max(0.001, size);
+          const b = clip(1.18 - 0.30 * dist, 0.55, 1.28) * pw;
+          const ch = b > 1.05 ? 64 : b > 0.72 ? 35 : 42; // @ # *
+          putCell(y, x, ch, tr, tg, tb, b, true);
+        }
+      }
+    }
+  }
+
+  function render(t) {
+    charBuf.fill(0);
+    zBuf.fill(1e9);
+    glowBuf.fill(0);
+
+    const rot = t * 0.324 + yawOffset;
+    const cr = Math.cos(rot), sr = Math.sin(rot);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const fov = rows * FOV_SCALE;
+    const halfCols = cols * 0.5;
+    const halfRows = rows * CY_FRAC;
+
+    // 1. Twinkling sky stars
+    for (let i = 0; i < scene.bgStars.length; i++) {
+      const st = scene.bgStars[i];
+      const r = Math.floor(st.v * rows);
+      const c = Math.floor(st.u * cols);
+      const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.1 + st.phase));
+      const ch = st.kind === 0 && tw > 0.60 ? 43 : st.kind === 2 && tw > 0.76 ? 42 : 46; // + * .
+      putCell(r, c, ch, SNOW_COL[0], SNOW_COL[1], SNOW_COL[2], tw * 0.78, st.kind === 2 && tw > 0.80);
+    }
+
+    // 2. Per-cell raycast perspective snowy ground (zero gaps to bottom edge!)
+    const dyW = GROUND - CAM_Y;
+    const growK = clip((t - T_GROW[0]) / 2.2, 0, 1);
+    const lightsK = clip((t - T_LIGHTS[0]) / 1.8, 0, 1);
+
+    for (let r = 0; r < rows; r++) {
+      const dy = (halfRows - r) / fov;
+      const denom = dy * cp + sp;
+      if (denom >= -0.008) continue;
+      const zWorld = (dyW * (cp - dy * sp) - dy * CAM_Z) / denom;
+      const rz = dyW * sp + zWorld * cp + CAM_Z;
+      if (rz <= 0.4 || rz >= 22.0) continue;
+
+      const distFade = clip(1.35 / (rz * 0.30 + 0.9), 0.12, 0.56);
+      const keepThresh = 0.86 - 0.18 * clip(rz / 20.0, 0, 1);
+      const base = r * cols;
+
+      for (let c = 0; c < cols; c++) {
+        const idx = base + c;
+        if (charBuf[idx] !== 0) continue;
+
+        const rawH = Math.sin(r * 127.1 + c * 311.7) * 43758.5453;
+        const h = rawH - Math.floor(rawH);
+        if (h >= keepThresh) continue;
+
+        const dx = (c - halfCols) / (fov * gridAspect);
+        const xWorld = dx * rz;
+        const wave = 0.5 + 0.5 * Math.sin(xWorld * 1.9 + zWorld * 0.7) * Math.cos(zWorld * 1.4 - xWorld * 0.6);
+        const distXZ = Math.hypot(xWorld, zWorld);
+        const ao = 1.0 - 0.42 * growK * clip(1.0 - distXZ / 1.35, 0, 1);
+        const bFall = clip(1.0 - distXZ / 1.85, 0, 1);
+        const bounce = lightsK * 0.24 * Math.pow(bFall, 1.6);
+        const lumG = distFade * (0.65 + 0.55 * wave) * ao;
+
+        let chCode = 46; // .
+        if (wave > 0.80 && rz < 5.5) chCode = 61; // =
+        else if (wave > 0.52 && rz < 8.5) chCode = 45; // -
+        else if (h < 0.38) chCode = 58; // :
+
+        charBuf[idx] = chCode;
+        const bw = bounce * (0.8 + 0.2 * wave);
+        colR[idx] = clip(GROUND_COL[0] * lumG + WARM[0] * bw, 0, 1);
+        colG[idx] = clip(GROUND_COL[1] * lumG + WARM[1] * bw, 0, 1);
+        colB[idx] = clip(GROUND_COL[2] * lumG + WARM[2] * bw, 0, 1);
+      }
+    }
+
+    // 3. 3D scene points with strict z-buffer
+    const { count, pts, nrm, col, kind, t0, phase, cen, pop, nearLightIdx, nearLightW, lightT0, lightPhase } = scene;
+    for (let i = 0; i < count; i++) {
+      const pt0 = t0[i];
+      if (t < pt0) continue;
+      const age = t - pt0;
+      const kd = kind[i];
+
+      let x = pts[i * 3];
+      let y = pts[i * 3 + 1];
+      let z = pts[i * 3 + 2];
+
+      if (pop[i] && age < 0.35) {
+        let s = clip(age / 0.28, 0.05, 1.0);
+        s = 1 - Math.pow(1 - s, 3);
+        const cx = cen[i * 3], cy = cen[i * 3 + 1], cz = cen[i * 3 + 2];
+        x = cx + (x - cx) * s;
+        y = cy + (y - cy) * s;
+        z = cz + (z - cz) * s;
+      }
+
+      const wy = y - CAM_Y;
+      const rx = x * cr + z * sr;
+      const rz = -x * sr + z * cr;
+      const ry = wy * cp - rz * sp;
+      const rz2 = wy * sp + rz * cp + CAM_Z;
+      if (rz2 <= 0.35) continue;
+
+      const inv = 1 / rz2;
+      const c = Math.round(halfCols + rx * fov * inv * gridAspect);
+      const r = Math.round(halfRows - ry * fov * inv);
+      if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+
+      const idx = r * cols + c;
+      if (rz2 >= zBuf[idx]) continue;
+      zBuf[idx] = rz2;
+
+      const nx = nrm[i * 3], ny = nrm[i * 3 + 1], nz = nrm[i * 3 + 2];
+      const rnx = nx * cr + nz * sr;
+      const rnz = -nx * sr + nz * cr;
+      const rny = ny * cp - rnz * sp;
+      const rnz2 = ny * sp + rnz * cp;
+      const ndotl = clip(rnx * LDIR[0] + rny * LDIR[1] + rnz2 * LDIR[2], 0, 1);
+      const ndotf = clip(rnx * FDIR[0] + rny * FDIR[1] + rnz2 * FDIR[2], 0, 1);
+
+      let lum = kd === GIFT ? (0.22 + 0.76 * ndotl + 0.10 * ndotf) : (0.26 + 0.66 * ndotl + 0.20 * ndotf);
+      let br = col[i * 3], bg = col[i * 3 + 1], bb = col[i * 3 + 2];
+      let isGlow = false;
+
+      // Nearest fairy light warm radiance on surrounding needles
+      if (kd === NEEDLE) {
+        const li = nearLightIdx[i];
+        if (li >= 0 && t >= lightT0[li]) {
+          const tw = 0.68 + 0.32 * Math.sin(t * 3.8 + lightPhase[li]);
+          const ga = nearLightW[i] * tw * 0.72;
+          br = clip(br + WARM[0] * ga * 0.78, 0, 1);
+          bg = clip(bg + WARM[1] * ga * 0.78, 0, 1);
+          bb = clip(bb + WARM[2] * ga * 0.78, 0, 1);
+          lum += ga * 0.38;
+          if (ga > 0.35) isGlow = true;
+        }
+      } else if (kd === BALL) {
+        const spec = Math.pow(ndotl, 9) * 1.15;
+        const smix = clip(spec * 0.70, 0, 0.88);
+        br = br + (1 - br) * smix;
+        bg = bg + (1 - bg) * smix;
+        bb = bb + (1 - bb) * smix;
+        lum += spec * 0.65;
+        if (spec > 0.45) isGlow = true;
+      } else if (kd === TINSEL) {
+        lum = 0.58 + 0.52 * (0.5 + 0.5 * Math.sin(t * 4.4 + phase[i]));
+        if (lum > 0.90) isGlow = true;
+      } else if (kd === LIGHT) {
+        lum = 0.85 + 0.38 * Math.sin(t * 3.8 + phase[i]);
+        isGlow = true;
+      }
+
+      if ((kd === NEEDLE || kd === TRUNK || kd === GIFT || kd === BALL) && age < 0.32) {
+        const f = clip(1.0 - age / 0.32, 0, 1);
+        const flash = f * f;
+        br = br * (1 - flash) + flash;
+        bg = bg * (1 - flash) + flash;
+        bb = bb * (1 - flash) + flash;
+        lum = Math.min(1.35, lum + flash * 0.90);
+        if (flash > 0.25) isGlow = true;
+      }
+
+      lum = clip(lum, 0, 1.35);
+      const normL = clip((lum - 0.16) / 1.15, 0, 1);
+      const ri = Math.floor(normL * (TREE_RAMP_LEN - 1));
+      charBuf[idx] = TREE_RAMP.charCodeAt(ri);
+      const gain = 0.28 + 0.84 * lum;
+      colR[idx] = clip(br * gain, 0, 1);
+      colG[idx] = clip(bg * gain, 0, 1);
+      colB[idx] = clip(bb * gain, 0, 1);
+      glowBuf[idx] = isGlow ? 1 : 0;
+    }
+
+    // 4. Falling snowflakes
+    for (let i = 0; i < scene.snow.length; i++) {
+      const fl = scene.snow[i];
+      const fx = ((fl.u + Math.sin(t * 0.9 + fl.phase) * fl.sway) % 1 + 1) % 1;
+      const fy = (fl.v + t * fl.speed) % 1;
+      const r = Math.floor(fy * rows);
+      const c = Math.floor(fx * cols);
+      if (r >= 0 && r < rows && c >= 0 && c < cols && zBuf[r * cols + c] > 1e8) {
+        putCell(r, c, fl.big ? 42 : 43, SNOW_COL[0], SNOW_COL[1], SNOW_COL[2], fl.big ? 0.88 : 0.58, fl.big);
+      }
+    }
+
+    // 5. Star topper (lifted cleanly above cone apex)
+    if (t >= T_STAR) {
+      const on = clip((t - T_STAR) / 0.45, 0, 1);
+      const f = clip(1.0 - (t - T_STAR) / 1.0, 0, 1);
+      const flash = f * f;
+      const wy = Y1 + 0.20 - CAM_Y;
+      const ry = wy * cp;
+      const rz = wy * sp + CAM_Z;
+      const inv = 1 / Math.max(0.35, rz);
+      const tx = halfCols;
+      const ty = halfRows - ry * fov * inv;
+      drawStar(tx, ty, (1.4 + 1.5 * on) * (1 + 0.05 * Math.sin(t * 3)), t, on, flash);
+    }
+
+    // 6. Typing message at rows - 5 (clean snowy gap below front gift boxes)
+    if (t > T_MSG) {
+      const row = rows - 5;
+      const x0 = Math.floor((cols - MESSAGE.length) / 2);
+      const shown = Math.min(MESSAGE.length, Math.floor((t - T_MSG) * 10));
+      const r0 = Math.max(0, row - 1), r1 = Math.min(rows - 1, row + 1);
+      const c0 = Math.max(0, x0 - 3), c1 = Math.min(cols - 1, x0 + shown + 3);
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          charBuf[r * cols + c] = 0;
+          glowBuf[r * cols + c] = 0;
+        }
+      }
+      const pal = [RED, GOLD, GREEN_BOX];
+      for (let i = 0; i < shown; i++) {
+        const ch = MESSAGE.charCodeAt(i);
+        if (ch !== 32) {
+          const tint = pal[(Math.floor(i / 2) + Math.floor(t * 1.5)) % 3];
+          const pw = 0.88 + 0.25 * Math.sin(t * 5 + i * 0.5);
+          putCell(row, x0 + i, ch, tint[0], tint[1], tint[2], pw, true);
+        }
+      }
+    }
+
+    // ---- Draw bold sharp glyphs onto 1:1 offscreen sharpCanvas ----
+    sharpCtx.fillStyle = '#070a10';
+    sharpCtx.fillRect(0, 0, viewW, viewH);
+    sharpCtx.font = `700 ${fontPx}px 'JetBrains Mono', 'Cascadia Mono', 'Consolas', 'Fira Code', monospace`;
+    sharpCtx.textAlign = 'center';
+    sharpCtx.textBaseline = 'middle';
+
+    let letters = 0;
+    const halfCW = cellW >> 1;
+    const halfCH = cellH >> 1;
+    for (let r = 0; r < rows; r++) {
+      const py = offsetY + r * cellH + halfCH;
+      const base = r * cols;
+      for (let c = 0; c < cols; c++) {
+        const idx = base + c;
+        const code = charBuf[idx];
+        if (code === 0) continue;
+        letters++;
+        const rv = (colR[idx] * 255) | 0;
+        const gv = (colG[idx] * 255) | 0;
+        const bv = (colB[idx] * 255) | 0;
+        sharpCtx.fillStyle = `rgb(${rv},${gv},${bv})`;
+        sharpCtx.fillText(String.fromCharCode(code), offsetX + c * cellW + halfCW, py);
+      }
+    }
+
+    // ---- Composite sharp base 1:1 (zero resampling blur) + optional bloom ----
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1.0;
+    ctx.drawImage(sharpCanvas, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (glowOn) {
+      const bw = bloomCanvas.width, bh = bloomCanvas.height;
+      bloomCtx.clearRect(0, 0, bw, bh);
+      bloomCtx.filter = 'blur(2.5px)';
+      bloomCtx.drawImage(sharpCanvas, 0, 0, bw, bh);
+      bloomCtx.filter = 'none';
+
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.38;
+      ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1.0;
+    }
+
+    // Update HUD
+    let lightsOn = 0;
+    for (let i = 0; i < lightT0.length; i++) {
+      if (t >= lightT0[i]) lightsOn++;
+    }
+    const deg = (((rot * 180) / Math.PI) % 360 + 360) % 360;
+    hudTimeEl.textContent = t.toFixed(1).padStart(4, '0');
+    hudRotEl.textContent = deg.toFixed(2).padStart(6, '0');
+    hudLightsEl.textContent = String(lightsOn);
+    hudLettersEl.textContent = letters.toLocaleString('en-US');
+
+    if (!scrubbing) {
+      const clampedT = Math.min(20, t);
+      scrubber.value = clampedT.toFixed(1);
+      scrubberLabel.textContent = t.toFixed(1) + 's';
+    }
+    if (splitMode) updateCodeScroll(t);
+  }
+
+  let lastTs = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTs) / 1000);
+    lastTs = now;
+    if (!paused && !scrubbing) simTime += dt;
+    render(simTime);
+    requestAnimationFrame(loop);
+  }
+  render(simTime);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
